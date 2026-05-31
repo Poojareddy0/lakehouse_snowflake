@@ -1,0 +1,57 @@
+version: '3.8'
+
+services:
+  # Local Spark (mimics Glue locally)
+  spark:
+    image: bitnami/spark:3.4
+    environment:
+      SPARK_MODE: master
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+    volumes:
+      - ./glue_jobs:/opt/spark/jobs
+      - ./data:/opt/spark/data
+
+  spark-worker:
+    image: bitnami/spark:3.4
+    environment:
+      SPARK_MODE: worker
+      SPARK_MASTER_URL: spark://spark:7077
+    depends_on: [spark]
+
+  # Airflow
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow"]
+      interval: 5s
+      retries: 5
+
+  airflow-scheduler:
+    image: apache/airflow:2.8.1
+    depends_on: [postgres]
+    environment:
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    volumes:
+      - ./airflow:/opt/airflow/dags
+      - ./dbt_project:/opt/airflow/dbt_project
+      - ./ingestion:/opt/airflow/ingestion
+      - ./finops:/opt/airflow/finops
+    command: airflow scheduler
+
+  airflow-webserver:
+    image: apache/airflow:2.8.1
+    depends_on: [airflow-scheduler]
+    environment:
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+    volumes:
+      - ./airflow:/opt/airflow/dags
+    ports: ["8081:8080"]
+    command: airflow webserver

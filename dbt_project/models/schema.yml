@@ -1,0 +1,119 @@
+version: 2
+
+sources:
+  - name: snowflake_gold
+    description: "Gold layer tables loaded by Glue silver_to_gold job"
+    schema: MARTS
+    tables:
+      - name: retail_transactions
+        freshness:
+          warn_after: {count: 60, period: minute}
+          error_after: {count: 120, period: minute}
+        loaded_at_field: silver_loaded_at
+        columns:
+          - name: invoice_id
+            tests: [not_null]
+          - name: customer_id
+            tests: [not_null]
+          - name: quantity
+            tests:
+              - dbt_utils.expression_is_true:
+                  expression: "> 0"
+          - name: unit_price
+            tests:
+              - dbt_utils.expression_is_true:
+                  expression: "> 0"
+
+  - name: finops
+    description: "FinOps cost tables — AWS Cost Explorer + Snowflake credits"
+    schema: FINOPS
+    tables:
+      - name: aws_daily_costs
+        columns:
+          - name: cost_date
+            tests: [not_null]
+          - name: cost_usd
+            tests:
+              - dbt_utils.expression_is_true:
+                  expression: ">= 0"
+      - name: snowflake_daily_costs
+        columns:
+          - name: cost_date
+            tests: [not_null]
+          - name: credits_used
+            tests:
+              - dbt_utils.expression_is_true:
+                  expression: ">= 0"
+
+models:
+  - name: stg_retail_transactions
+    description: "Cleaned Silver transactions — type-cast, filtered, validated"
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: invoice_id
+        data_type: varchar
+        tests: [not_null]
+      - name: customer_id
+        data_type: integer
+        tests: [not_null]
+      - name: quantity
+        data_type: integer
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: "> 0"
+      - name: unit_price_usd
+        data_type: numeric
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: "> 0"
+      - name: line_revenue_usd
+        data_type: numeric
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: "> 0"
+
+  - name: fct_daily_revenue
+    description: "Daily revenue fact — incremental merge, country-level aggregation"
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: revenue_date
+        data_type: date
+        tests: [not_null]
+      - name: country
+        data_type: varchar
+        tests: [not_null]
+      - name: total_revenue_usd
+        data_type: numeric
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+      - name: order_count
+        data_type: integer
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: "> 0"
+
+  - name: finops_pipeline_costs
+    description: "Daily pipeline costs — AWS + Snowflake combined with spike detection"
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: cost_date
+        data_type: date
+        tests: [not_null]
+      - name: cost_usd
+        data_type: float
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+      - name: cloud_provider
+        data_type: varchar
+        tests:
+          - accepted_values:
+              values: ['AWS', 'SNOWFLAKE']

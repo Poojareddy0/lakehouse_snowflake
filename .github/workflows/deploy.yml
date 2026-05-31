@@ -1,0 +1,34 @@
+name: Deploy — Terraform apply
+
+on:
+  workflow_dispatch:  # manual only — configure secrets before enabling auto-deploy
+
+env:
+  TF_VERSION: '1.7.0'
+  AWS_ACCESS_KEY_ID:     ${{ secrets.AWS_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+  AWS_DEFAULT_REGION:    us-east-1
+
+jobs:
+  terraform:
+    name: Terraform plan + apply
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+      - run: terraform init
+      - run: terraform validate
+      - run: |
+          terraform plan \
+            -var="snowflake_account=${{ secrets.SNOWFLAKE_ACCOUNT }}" \
+            -var="snowflake_user=${{ secrets.SNOWFLAKE_USER }}" \
+            -var="snowflake_password=${{ secrets.SNOWFLAKE_PASSWORD }}" \
+            -var="snowflake_url=${{ secrets.SNOWFLAKE_URL }}" \
+            -out=tfplan
+      - run: terraform apply -auto-approve tfplan

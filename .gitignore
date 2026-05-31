@@ -1,0 +1,34 @@
+# Mac
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+.env
+*.env
+venv/
+.venv/
+
+# dbt
+dbt_project/target/
+dbt_project/logs/
+dbt_project/dbt_packages/
+
+# Terraform — NEVER commit
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.backup
+infra/*.tfvars
+
+# Data
+data/
+*.parquet
+*.xlsx
+
+# Credentials
+*.pem
+*.key
+secrets.yml
+__pycache__/
+*.pyc
+.env

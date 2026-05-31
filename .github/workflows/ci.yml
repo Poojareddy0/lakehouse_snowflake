@@ -1,0 +1,64 @@
+name: CI — lint + dbt tests + cost checks
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - 'ingestion/**'
+      - 'glue_jobs/**'
+      - 'finops/**'
+      - 'dbt_project/**'
+      - 'airflow/**'
+
+jobs:
+  python-checks:
+    name: Python lint & type check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+      - run: ruff check ingestion/ glue_jobs/ finops/ airflow/
+      - run: mypy ingestion/ finops/ --ignore-missing-imports
+      - run: pytest tests/ -v --tb=short
+
+  dbt-checks:
+    name: dbt compile + contract tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+      - run: pip install dbt-snowflake dbt-utils
+      - name: dbt deps
+        working-directory: dbt_project
+        run: dbt deps
+      - name: dbt compile
+        working-directory: dbt_project
+        run: dbt compile --profiles-dir ./ci_profiles --target ci
+        env:
+          SNOWFLAKE_ACCOUNT:  ${{ secrets.SNOWFLAKE_ACCOUNT }}
+          SNOWFLAKE_USER:     ${{ secrets.SNOWFLAKE_USER }}
+          SNOWFLAKE_PASSWORD: ${{ secrets.SNOWFLAKE_PASSWORD }}
+          SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
+      - name: dbt run + test
+        working-directory: dbt_project
+        run: |
+          dbt run  --profiles-dir ./ci_profiles --target ci --select staging+
+          dbt test --profiles-dir ./ci_profiles --target ci --select staging+ --store-failures
+        env:
+          SNOWFLAKE_ACCOUNT:  ${{ secrets.SNOWFLAKE_ACCOUNT }}
+          SNOWFLAKE_USER:     ${{ secrets.SNOWFLAKE_USER }}
+          SNOWFLAKE_PASSWORD: ${{ secrets.SNOWFLAKE_PASSWORD }}
+          SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
+      - name: Upload dbt artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbt-artifacts
+          path: dbt_project/target/
